@@ -4,10 +4,11 @@ import { notFound } from 'next/navigation'
 
 import { CoverLetterEditor } from '@/components/cover-letters/cover-letter-editor'
 import { getCoverLetter } from '@/lib/cover-letters/queries'
+import { getCvs } from '@/lib/documents/queries'
 
 export default async function AnschreibenPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const letter = await getCoverLetter(id)
+  const [letter, cvs] = await Promise.all([getCoverLetter(id), getCvs()])
 
   if (!letter) notFound()
 
@@ -21,7 +22,10 @@ export default async function AnschreibenPage({ params }: { params: Promise<{ id
         Alle Dokumente
       </Link>
 
-      <CoverLetterEditor letter={letter} />
+      <CoverLetterEditor
+        letter={letter}
+        cvs={cvs.map(({ id, title }) => ({ id, title }))}
+      />
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 
+import { CvBundleMenu, type CvOption } from '@/components/cover-letters/cv-bundle-menu'
 import { LayoutControls } from '@/components/cover-letters/layout-controls'
 import {
   AlertDialog,
@@ -27,9 +28,10 @@ import { cn } from '@/lib/utils'
 
 type CoverLetterEditorProps = {
   letter: CoverLetterDetail
+  cvs: CvOption[]
 }
 
-export function CoverLetterEditor({ letter }: CoverLetterEditorProps) {
+export function CoverLetterEditor({ letter, cvs }: CoverLetterEditorProps) {
   const router = useRouter()
   const [title, setTitle] = useState(letter.title)
   const [body, setBody] = useState(letter.body)
@@ -102,7 +104,7 @@ export function CoverLetterEditor({ letter }: CoverLetterEditorProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-start justify-between gap-4">
-                <Input
+        <Input
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           aria-label="Titel"
@@ -117,6 +119,8 @@ export function CoverLetterEditor({ letter }: CoverLetterEditorProps) {
           >
             <Download />
           </a>
+
+          <CvBundleMenu letterId={letter.id} cvs={cvs} dirty={dirty} />
 
           <Button
             variant="outline"

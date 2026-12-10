@@ -66,9 +66,55 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
   return lines
 }
 
-export type RenderResult = { bytes: Uint8Array; overflow: boolean }
+export type RenderResult =
+  | { ok: true; bytes: Uint8Array; overflow: boolean }
+  | { ok: false; error: 'no-template' | 'cv-not-found' | 'cv-unreadable' }
 
-export async function renderCoverLetterPdf(id: string): Promise<RenderResult | null> {
+export type RenderOptions = {
+  /** documents.id eines CVs, der als Folgeseiten angehängt wird */
+  cvId?: string
+}
+
+/**
+ * Hängt alle Seiten des CVs an das Anschreiben an. Seitengrößen bleiben erhalten,
+ * Links und Formularfelder innerhalb des CVs werden von pdf-lib mitkopiert.
+ */
+async function appendCv(
+  supabase: Supabase,
+  pdf: PDFDocument,
+  cvId: string,
+): Promise<'cv-not-found' | 'cv-unreadable' | null> {
+  // RLS filtert auf den eigenen User, type sichert ab, dass es wirklich ein CV ist
+  const { data: cv } = await supabase
+    .from('documents')
+    .select('storage_path')
+    .eq('id', cvId)
+    .eq('type', 'cv')
+    .single()
+
+  if (!cv) return 'cv-not-found'
+
+  const cvBytes = await download(supabase, cv.storage_path)
+
+  if (!cvBytes) return 'cv-not-found'
+
+  try {
+    // Passwortgeschützte PDFs wirft pdf-lib hier raus, das ist gewollt
+    const source = await PDFDocument.load(cvBytes)
+    const pages = await pdf.copyPages(source, source.getPageIndices())
+
+    for (const page of pages) pdf.addPage(page)
+  } catch {
+    return 'cv-unreadable'
+  }
+
+  return null
+}
+
+export async function renderCoverLetterPdf(
+  id: string,
+  options: RenderOptions = {},
+): Promise<RenderResult> {
   const supabase = await createClient()
 
   const { data: letter } = await supabase
@@ -82,14 +128,14 @@ export async function renderCoverLetterPdf(id: string): Promise<RenderResult | n
     .eq('id', id)
     .single()
 
-  if (!letter?.template) return null
+  if (!letter?.template) return { ok: false, error: 'no-template' }
 
   const template = letter.template
   const layout = parseLayout(template.layout)
 
   const baseBytes = await download(supabase, template.base_pdf_path)
 
-  if (!baseBytes) return null
+  if (!baseBytes) return { ok: false, error: 'no-template' }
 
   const pdf = await PDFDocument.load(baseBytes)
   pdf.registerFontkit(fontkit)
@@ -155,5 +201,12 @@ export async function renderCoverLetterPdf(id: string): Promise<RenderResult | n
   // Unterhalb von 120pt sitzt die MISERA-Wortmarke
   const overflow = lastBaseline < 120
 
-  return { bytes: await pdf.save(), overflow }
+  // Erst nach dem Anschreiben anhängen, damit Seite 0 sicher das Anschreiben bleibt
+  if (options.cvId) {
+    const cvError = await appendCv(supabase, pdf, options.cvId)
+
+    if (cvError) return { ok: false, error: cvError }
+  }
+
+  return { ok: true, bytes: await pdf.save(), overflow }
 }
